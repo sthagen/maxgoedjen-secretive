@@ -3,11 +3,14 @@ import SecretKit
 import SecretAgentKit
 import SmartCardSecretKit
 import Common
+import ApplicationServices
+import SettingsKit
 
 struct PendingRequestsView: View {
 
     private let authenticationHandler: any AuthenticationHandlerProtocol
     @Environment(\.dismissWindow) var dismiss
+    @Environment(\.settingsStore) var settingsStore
 
     init(authenticationHandler: some AuthenticationHandlerProtocol) {
         self.authenticationHandler = authenticationHandler
@@ -21,10 +24,18 @@ struct PendingRequestsView: View {
                     if let first = group.element.first {
                         HStack {
                             HStack {
-                                Image(nsImage: .init(byReferencing: first.provenance.origin.iconURL!))
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                                    .frame(width: 50)
+                                if let iconURL = first.provenance.origin.iconURL {
+                                    Image(nsImage: .init(byReferencing: iconURL))
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(width: 50)
+                                } else {
+                                    Image(systemName: "app.grid")
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .fontWeight(.regular)
+                                        .frame(width: 50)
+                                }
                                 VStack(alignment: .leading) {
                                     Text(first.provenance.origin.displayName)
                                         .font(.subheadline)
@@ -84,6 +95,18 @@ struct PendingRequestsView: View {
             }
         }
         .safeAreaPadding(20)
+        .onAppear {
+            guard settingsStore.showDockItemWithPendingRequestsScreen else { return }
+            var process = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: UInt32(kCurrentProcess))
+            unsafe TransformProcessType(&process, ProcessApplicationTransformState(kProcessTransformToForegroundApplication))
+            NSApplication.shared.dockTile.display()
+            NSApplication.shared.requestUserAttention(.criticalRequest)
+        }
+        .onDisappear {
+            guard settingsStore.showDockItemWithPendingRequestsScreen else { return }
+            var process = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: UInt32(kCurrentProcess))
+            unsafe TransformProcessType(&process, ProcessApplicationTransformState(kProcessTransformToBackgroundApplication))
+        }
     }
 
 }

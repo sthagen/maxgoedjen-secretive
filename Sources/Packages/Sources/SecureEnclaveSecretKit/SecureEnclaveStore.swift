@@ -63,6 +63,9 @@ extension SecureEnclave {
             case .ecdsa256:
                 let key = try CryptoKit.SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: keyData, authenticationContext: context)
                 return try key.signature(for: data).rawRepresentation
+            case .ecdsa384:
+                let key = try CryptoKit.SecureEnclave.Backport.P384.Signing.PrivateKey(dataRepresentation: keyData, authenticationContext: context)
+                return try key.signature(for: data).rawRepresentation
             case .mldsa65:
                 guard #available(macOS 26.0, *)  else { throw UnsupportedAlgorithmError() }
                 let key = try CryptoKit.SecureEnclave.MLDSA65.PrivateKey(dataRepresentation: keyData, authenticationContext: context)
@@ -92,7 +95,7 @@ extension SecureEnclave {
         public func create(name: String, attributes: Attributes) async throws -> Secret {
             var accessError: SecurityError?
             let flags: SecAccessControlCreateFlags = switch attributes.authentication {
-            case .notRequired:
+            case .notRequiredWhileUnlocked, .notRequiredAfterFirstUnlock:
                 [.privateKeyUsage]
             case .presenceRequired:
                 [.userPresence, .privateKeyUsage]
@@ -114,6 +117,10 @@ extension SecureEnclave {
             switch attributes.keyType {
             case .ecdsa256:
                 let created = try CryptoKit.SecureEnclave.P256.Signing.PrivateKey(accessControl: access!)
+                dataRep = created.dataRepresentation
+                publicKey = created.publicKey.x963Representation
+            case .ecdsa384:
+                let created = try CryptoKit.SecureEnclave.Backport.P384.Signing.PrivateKey(accessControl: access!)
                 dataRep = created.dataRepresentation
                 publicKey = created.publicKey.x963Representation
             case .mldsa65:
@@ -177,8 +184,10 @@ extension SecureEnclave {
             }
             return KeyAvailability(
                 available: [
+                    .ecdsa384,
+                ] + (isAtLeastMacOS26 ? macOS26Keys : []) + [
                     .ecdsa256,
-                ] + (isAtLeastMacOS26 ? macOS26Keys : []),
+                ],
                 unavailable: (isAtLeastMacOS26 ? [] : macOS26Keys).map {
                     KeyAvailability.UnavailableKeyType(keyType: $0, reason: .macOSUpdateRequired)
                 }
@@ -217,6 +226,9 @@ extension SecureEnclave.Store {
                 case .ecdsa256:
                     let key = try CryptoKit.SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: keyData)
                     publicKey = key.publicKey.x963Representation
+                case .ecdsa384:
+                    let key = try CryptoKit.SecureEnclave.Backport.P384.Signing.PrivateKey(dataRepresentation: keyData)
+                    publicKey = key.publicKey.x963Representation
                 case .mldsa65:
                     guard #available(macOS 26.0, *)  else { throw UnsupportedAlgorithmError() }
                     let key = try CryptoKit.SecureEnclave.MLDSA65.PrivateKey(dataRepresentation: keyData)
@@ -244,17 +256,23 @@ extension SecureEnclave.Store {
     /// - Note: Despite the name, the "Data" of the key is _not_ actual key material. This is an opaque data representation that the SEP can manipulate.
     @discardableResult
     func saveKey(_ key: Data, name: String, attributes: Attributes) throws -> String {
-        let attributes = try JSONEncoder().encode(attributes)
+        let encodedAttributes = try JSONEncoder().encode(attributes)
         let id = UUID().uuidString
+        let accessibility = switch attributes.authentication {
+        case .biometryCurrent, .presenceRequired, .notRequiredWhileUnlocked, .unknown:
+            kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        case .notRequiredAfterFirstUnlock:
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        }
         let keychainAttributes = KeychainDictionary([
             kSecClass: Constants.keyClass,
             kSecAttrService: Constants.keyTag,
             kSecUseDataProtectionKeychain: true,
-            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrAccessible: accessibility,
             kSecAttrAccount: id,
             kSecValueData: key,
             kSecAttrLabel: name,
-            kSecAttrGeneric: attributes
+            kSecAttrGeneric: encodedAttributes
         ])
         let status = SecItemAdd(keychainAttributes, nil)
         if status != errSecSuccess {

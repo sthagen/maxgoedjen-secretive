@@ -16,9 +16,9 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
 
     private var authenticationOptions: [AuthenticationRequirement] {
         if advanced || authenticationRequirement == .biometryCurrent {
-            [.presenceRequired, .notRequired, .biometryCurrent]
+            [.presenceRequired, .notRequiredWhileUnlocked, .notRequiredAfterFirstUnlock, .biometryCurrent]
         } else {
-            [.presenceRequired, .notRequired]
+            [.presenceRequired, .notRequiredWhileUnlocked]
         }
     }
 
@@ -32,9 +32,12 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
                             ForEach(authenticationOptions) { option in
                                 HStack {
                                     switch option {
-                                    case .notRequired:
+                                    case .notRequiredWhileUnlocked:
                                         Image(systemName: "bell")
-                                        Text(.createSecretNotifyTitle)
+                                        Text(.createSecretWhileUnlockedNotifyTitle)
+                                    case .notRequiredAfterFirstUnlock:
+                                        Image(systemName: "lock.display")
+                                        Text(.createSecretAfterFirstUnlockNotifyTitle)
                                     case .presenceRequired:
                                         Image(systemName: "lock")
                                         Text(.createSecretRequireAuthenticationTitle)
@@ -49,9 +52,11 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
                             }
                         }
                         Group {
-                            switch  authenticationRequirement {
-                            case .notRequired:
-                                Text(.createSecretNotifyDescription)
+                            switch authenticationRequirement {
+                            case .notRequiredAfterFirstUnlock:
+                                Text(.createSecretAfterFirstUnlockNotifyDescription)
+                            case .notRequiredWhileUnlocked:
+                                Text(.createSecretWhileUnlockedNotifyDescription)
                             case .presenceRequired:
                                 Text(.createSecretRequireAuthenticationDescription)
                             case .biometryCurrent:
@@ -96,6 +101,12 @@ struct CreateSecretView<StoreType: SecretStoreModifiable>: View {
                             }
                             if keyType?.algorithm == .mldsa {
                                 Text(.createSecretMldsaWarning)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 3)
+                                    .boxBackground(color: .orange)
+                            }
+                            if keyType?.algorithm == .ecdsa && keyType?.size == 256 {
+                                Text(.createSecretP256Warning)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 3)
                                     .boxBackground(color: .orange)
